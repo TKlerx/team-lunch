@@ -31,9 +31,10 @@ function syncAuthenticatedStorage(
   user: NonNullable<AuthConfigResponse["auth"]["user"]>,
   role: AuthConfigResponse["auth"]["role"],
 ) {
-  localStorage.setItem(ACTOR_KEY_STORAGE_KEY, user.username);
-  if (user.displayName) {
-    localStorage.setItem(DISPLAY_NAME_STORAGE_KEY, user.displayName);
+  localStorage.setItem(ACTOR_KEY_STORAGE_KEY, user.actorKey ?? user.username);
+  const displayLabel = user.displayName ?? (user.actorKey && user.actorKey !== user.username ? user.username : null);
+  if (displayLabel) {
+    localStorage.setItem(DISPLAY_NAME_STORAGE_KEY, displayLabel);
   } else {
     localStorage.removeItem(DISPLAY_NAME_STORAGE_KEY);
   }

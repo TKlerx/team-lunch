@@ -216,51 +216,6 @@ export async function getAuthDisplayProfile(email: string): Promise<AuthDisplayP
   return readAuthDisplayProfile(email);
 }
 
-export async function syncEntraDisplayName(email: string, rawDisplayName: string | null | undefined): Promise<AuthDisplayProfile> {
-  const normalized = normalizeEmail(email);
-  const existing = await (prisma as any).authAccessUser.findUnique({
-    where: { email: normalized },
-    select: { displayName: true, displayNameSource: true },
-  }).catch(() => null) as { displayName: string | null; displayNameSource: string | null } | null;
-  const displayName = normalizeDisplayName(rawDisplayName);
-  await (prisma as any).authAccessUser.upsert({
-    where: { email: normalized },
-    create: {
-      email: normalized,
-      displayName,
-      displayNameSource: 'entra',
-      approved: isAdminUser(normalized) || !isApprovalWorkflowEnabled(),
-      isAdmin: isAdminUser(normalized),
-      blocked: false,
-      approvedAt: isAdminUser(normalized) || !isApprovalWorkflowEnabled() ? new Date() : null,
-    },
-    update: {
-      displayName,
-      displayNameSource: 'entra',
-      updatedAt: new Date(),
-    },
-  });
-  if (!existing) {
-    await recordAuthAuditLog({
-      event: 'auth_profile_created',
-      actorEmail: normalized,
-      targetEmail: normalized,
-      metadata: { source: 'entra' },
-    });
-  } else if (normalizeDisplayName(existing.displayName) !== displayName || existing.displayNameSource !== 'entra') {
-    await recordAuthAuditLog({
-      event: 'auth_profile_field_updated',
-      actorEmail: normalized,
-      targetEmail: normalized,
-      field: 'displayName',
-      oldValue: normalizeDisplayName(existing.displayName),
-      newValue: displayName,
-      metadata: { source: 'entra' },
-    });
-  }
-  return readAuthDisplayProfile(normalized);
-}
-
 export async function updateLocalDisplayName(
   email: string,
   rawDisplayName: string | null | undefined,

@@ -4,9 +4,10 @@ import { buildApp } from '../../src/server/index.js';
 import {
   approveUserByAdmin,
   deleteLocalUserByAdmin,
-  syncEntraDisplayName,
   updateLocalDisplayName,
 } from '../../src/server/services/authAccess.js';
+import { resolveEntraLogin } from '../../src/server/services/entraIdentity.js';
+import { randomUUID } from 'node:crypto';
 import { upsertLocalAuthUser } from '../../src/server/services/localAuth.js';
 import { createOfficeLocation } from '../../src/server/services/officeLocation.js';
 import { cleanDatabase, disconnectDatabase } from './helpers/db.js';
@@ -44,7 +45,7 @@ describe('auth audit history', () => {
   });
 
   it('writes profile create, edit, and delete audit rows', async () => {
-    await syncEntraDisplayName('entra@example.com', 'Entra User');
+    await resolveEntraLogin(randomUUID(), randomUUID(), 'entra@example.com', 'Entra User');
     await upsertLocalAuthUser('local@example.com', 'Secret#1234');
     await prisma.authAccessUser.create({
       data: {

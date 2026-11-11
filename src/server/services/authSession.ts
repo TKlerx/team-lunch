@@ -11,6 +11,8 @@ export interface AuthSession {
   method: AuthMethod;
   iat: number;
   sessionVersion?: number;
+  tenantId?: string;
+  objectId?: string;
 }
 
 const SESSION_COOKIE_NAME = 'team_lunch_auth_session';
@@ -98,6 +100,8 @@ export function parseSessionCookieValue(value: string | undefined): AuthSession 
       method: parsed.method,
       iat: parsed.iat,
       sessionVersion,
+      ...(typeof parsed.tenantId === 'string' ? { tenantId: parsed.tenantId } : {}),
+      ...(typeof parsed.objectId === 'string' ? { objectId: parsed.objectId } : {}),
     };
   } catch {
     return null;
