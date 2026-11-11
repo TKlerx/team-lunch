@@ -14,8 +14,20 @@
 
 ## Production rollout
 
-- [ ] T002 Verify NAS mappings, back up production, deploy the validated change,
+- [x] T002 Verify NAS mappings, back up production, deploy the validated change,
   migrate the 24 verified users, verify retained UUIDs/roles/offices/history and
   local test login, and record evidence here.
+
+  Deployed `1f831c5` to the NAS on 2026-11-11. Verified the PostgreSQL archive at
+  `/home/timo/docker/team-lunch/backups/postgres/entra-identity-20261111T092334Z/before.dump`
+  with 24 table-data entries. The dry run and transactional apply succeeded.
+  Microsoft Graph independently confirmed all 24 persisted tenant/object pairs
+  after deployment. Before/after comparisons retained 24 original UUIDs, three
+  admins, 24 office memberships, 185 orders, 204 votes and the linked preference
+  and recommendation history. The two pending duplicate rows were merged.
+  The local test credential fingerprint matched and the local fallback admin
+  remained approved. The bootstrap admin is `tklerx@paiqo.onmicrosoft.com`.
+  App and database health passed with zero app restarts. Live browser sign-in
+  was not exercised during rollout.
 
 Dependencies are T001 then T002. Implementation and mutation run sequentially.

@@ -17,7 +17,7 @@ they become numbered specs.
 
 | ID | Title | Status | Promoted Spec | Notes |
 |----|-------|--------|---------------|-------|
-| BACKLOG-017 | Stable Entra identities and tenant migration | Promoted | [010-entra-identities](010-entra-identities/spec.md) | Migrate 24 verified Paiqo SSO accounts and retain the existing local test login. |
+| BACKLOG-017 | Stable Entra identities and tenant migration | Delivered | [010-entra-identities](010-entra-identities/spec.md) | Migrated 24 verified Paiqo SSO accounts on the NAS and retained the existing local test login. |
 | BACKLOG-016 | Personal meal history during meal selection | Promoted | [011-personal-meal-history](011-personal-meal-history/spec.md) | [GitHub #80](https://github.com/TKlerx/team-lunch/issues/80) requests personal order counts and ratings on previously ordered dishes. |
 | BACKLOG-015 | Lunch phase controls and visibility | Promoted | [009-lunch-phase-controls](009-lunch-phase-controls/spec.md) | [GitHub #76](https://github.com/TKlerx/team-lunch/issues/76) covers reopening before anyone claims ordering. Add a step indicator and show who took each ordering action. |
 | BACKLOG-014 | Remove successful deployment migration artifacts | Implemented; PR validation pending | Maintenance (no feature/schema changes) | Clean stopped migration containers and project-labelled migration images after final data verification; preserve resources on deploy failure and never force-remove an image. All 1,516 tests and the six final cleanup regressions passed; the complexity ratchet remains unchanged. No live Docker or application data used by cleanup regressions. |
