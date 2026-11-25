@@ -3,6 +3,7 @@ import type {
   MenuItem,
   Poll,
   FoodSelection,
+  PersonalMealHistoryByItemId,
   FoodOrder,
   UserPreferences,
   UserMenuDefaultPreference,
@@ -592,6 +593,17 @@ export function abortFoodSelection(selectionId: string): Promise<FoodSelection> 
 
 export function fetchFoodSelection(selectionId: string, officeLocationId: string): Promise<FoodSelection> {
   return request<FoodSelection>(withOfficeLocationContext(`/api/food-selections/${encodeURIComponent(selectionId)}`, officeLocationId), { cache: 'no-store' });
+}
+
+export function fetchPersonalMealHistory(
+  selectionId: string,
+  officeLocationId: string | null,
+  signal: AbortSignal,
+): Promise<PersonalMealHistoryByItemId> {
+  return request(
+    withOfficeLocationContext(`/api/food-selections/${encodeURIComponent(selectionId)}/personal-meal-history`, officeLocationId),
+    { cache: 'no-store', signal },
+  );
 }
 
 export function fetchFoodSelectionsHistory(): Promise<FoodSelection[]> {

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { makeFoodSelection, makeFoodOrder, makeMenu, makeMenuItem, makePoll, setupUser } from './helpers.js';
 import type { AppState } from '../../src/client/context/AppContext.js';
 import { initialAppState } from '../../src/client/context/AppContext.js';
+import type { PersonalMealHistoryByItemId } from '../../src/lib/types.js';
 
 // ─── Mocks ─────────────────────────────────────────────────
 
@@ -28,8 +29,9 @@ vi.mock('../../src/client/hooks/useCountdown.js', async (importOriginal) => {
 
 const mockIsAdminAuthenticatedUser = vi.fn(() => true);
 const mockIsCreatorAuthenticatedUser = vi.fn<(createdBy: string | null | undefined) => boolean>(() => false);
+const mockGetAuthenticatedActorKey = vi.fn(() => 'alice@example.com');
 vi.mock('../../src/client/auth.js', () => ({
-  getAuthenticatedActorKey: () => 'alice@example.com',
+  getAuthenticatedActorKey: () => mockGetAuthenticatedActorKey(),
   getAuthenticatedDisplayLabel: () => 'Alice',
   isAdminAuthenticatedUser: () => mockIsAdminAuthenticatedUser(),
   isCreatorAuthenticatedUser: (createdBy: string | null | undefined) =>
@@ -46,6 +48,7 @@ const mockUpdateUserPreferences = vi.fn();
 const mockRemindMissingOrders = vi.fn();
 const mockRecommendMeal = vi.fn();
 const mockExploreMeal = vi.fn();
+const mockFetchPersonalMealHistory = vi.fn();
 const mockFetchMealRecommendationMarks = vi.fn();
 const mockUpsertMealRecommendationMark = vi.fn();
 const mockDeleteMealRecommendationMark = vi.fn();
@@ -62,6 +65,7 @@ vi.mock('../../src/client/api.js', () => ({
   remindMissingOrders: (...args: unknown[]) => mockRemindMissingOrders(...args),
   recommendMeal: (...args: unknown[]) => mockRecommendMeal(...args),
   exploreMeal: (...args: unknown[]) => mockExploreMeal(...args),
+  fetchPersonalMealHistory: (...args: unknown[]) => mockFetchPersonalMealHistory(...args),
   fetchMealRecommendationMarks: (...args: unknown[]) => mockFetchMealRecommendationMarks(...args),
   upsertMealRecommendationMark: (...args: unknown[]) => mockUpsertMealRecommendationMark(...args),
   deleteMealRecommendationMark: (...args: unknown[]) => mockDeleteMealRecommendationMark(...args),
@@ -105,6 +109,8 @@ describe('FoodSelectionActiveView', () => {
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
     mockRemindMissingOrders.mockResolvedValue({ remindedCount: 1 });
+    mockGetAuthenticatedActorKey.mockReturnValue('alice@example.com');
+    mockFetchPersonalMealHistory.mockResolvedValue({});
     mockFetchMealRecommendationMarks.mockResolvedValue({ marks: [] });
     mockFetchMealRecommendationOnboardingCandidates.mockResolvedValue({ candidates: [] });
     mockUseCountdown.mockReturnValue(600); // 10 min
@@ -170,6 +176,51 @@ describe('FoodSelectionActiveView', () => {
     expect(screen.getByText('Pepperoni')).toBeInTheDocument();
     expect(screen.getByText('€9.50')).toBeInTheDocument();
     expect(screen.getByText('€11.00')).toBeInTheDocument();
+  });
+
+  it('shows personal counts and discloses prior ratings without requesting recommendations', async () => {
+    mockFetchPersonalMealHistory.mockResolvedValue({
+      'item-1': { orderCount: 3, ratings: [5, 2] },
+      'item-2': { orderCount: 1, ratings: [] },
+    });
+    renderView();
+
+    const repeated = await screen.findByText('You ordered this 3 times');
+    const ratingDetails = repeated.closest('details');
+    expect(ratingDetails).not.toHaveAttribute('open');
+    await act(async () => repeated.click());
+    expect(ratingDetails).toHaveAttribute('open');
+    expect(screen.getByText('Your ratings (newest first): 5/5, 2/5')).toBeVisible();
+    expect(screen.getByText("You ordered this 1 time · You haven't rated it yet")).toBeVisible();
+    expect(mockRecommendMeal).not.toHaveBeenCalled();
+  });
+
+  it('keeps ordering available when personal history fails to load', async () => {
+    mockFetchPersonalMealHistory.mockRejectedValue(new Error('Unavailable'));
+    renderView();
+
+    expect(await screen.findByText('Your meal history is unavailable.')).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Add' })[0]).toBeEnabled();
+    expect(screen.queryByText(/You ordered this/)).not.toBeInTheDocument();
+  });
+
+  it('discards a delayed meal history response after the signed-in diner changes', async () => {
+    let resolvePreviousHistory!: (history: PersonalMealHistoryByItemId) => void;
+    const previousHistory = new Promise<PersonalMealHistoryByItemId>((resolve) => {
+      resolvePreviousHistory = resolve;
+    });
+    mockFetchPersonalMealHistory
+      .mockReturnValueOnce(previousHistory)
+      .mockResolvedValueOnce({ 'item-2': { orderCount: 2, ratings: [] } });
+    const view = renderView();
+    const previousSignal = mockFetchPersonalMealHistory.mock.calls[0][2] as AbortSignal;
+    mockGetAuthenticatedActorKey.mockReturnValue('bob@example.com');
+    view.rerender(<MemoryRouter><FoodSelectionActiveView /></MemoryRouter>);
+
+    expect(previousSignal.aborted).toBe(true);
+    expect(await screen.findByText(/You ordered this 2 times/)).toBeVisible();
+    await act(async () => resolvePreviousHistory({ 'item-1': { orderCount: 3, ratings: [5] } }));
+    expect(screen.queryByText(/You ordered this 3 times/)).not.toBeInTheDocument();
   });
 
   it('renders per-item comment fields for extras/spiciness', () => {

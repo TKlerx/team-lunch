@@ -6,10 +6,13 @@ import type {
   LunchPhaseAction,
   FoodOrder,
   FoodSelectionFallbackCandidate,
+  PersonalMealHistory,
+  PersonalMealHistoryByItemId,
   PingFallbackCandidateResponse,
 } from '../../lib/types.js';
 import { isLikelyEmail, sendEmail } from './notificationEmail.js';
 import { ensureDefaultOfficeLocation, validateOfficeLocationId } from './officeLocation.js';
+import { normalizeMenuItemIdentityKey } from './mealItemIdentity.js';
 
 // ─── Timer management ──────────────────────────────────────
 
@@ -1416,6 +1419,50 @@ export async function getFoodSelection(
     ...formatFoodSelection(selection),
     ...(isAdmin ? { orderingPolicyException: selection.poll.orderingPolicyException as FoodSelection['orderingPolicyException'] } : {}),
   };
+}
+
+export async function getPersonalMealHistory(
+  selectionId: string,
+  officeLocationId: string,
+  actorKey: string,
+): Promise<PersonalMealHistoryByItemId> {
+  const selection = await prisma.foodSelection.findFirst({
+    where: { id: selectionId, officeLocationId },
+    select: { menu: { select: { items: { select: { id: true, name: true, itemIdentityKey: true } } } } },
+  });
+  if (!selection) {
+    throw Object.assign(new Error('Food selection not found'), { statusCode: 404 });
+  }
+  const items = selection.menu?.items;
+  if (!items?.length) return {};
+
+  const itemIdentities = items.map((item) => [
+    item.id, item.itemIdentityKey || normalizeMenuItemIdentityKey(item.name),
+  ] as const);
+  const historyByIdentity = new Map<string, PersonalMealHistory>();
+  for (const [, identity] of itemIdentities) {
+    if (identity) historyByIdentity.set(identity, { orderCount: 0, ratings: [] });
+  }
+
+  // ponytail: read the diner's completed office history once so deleted items can match by snapshot.
+  const orders = await prisma.foodOrder.findMany({
+    where: { actorKey, selection: { officeLocationId, status: 'completed', id: { not: selectionId } } },
+    select: { itemName: true, rating: true, item: { select: { itemIdentityKey: true } } },
+    orderBy: [{ ratedAt: { sort: 'desc', nulls: 'last' } }, { orderedAt: 'desc' }, { id: 'asc' }],
+  });
+
+  orders.forEach((order) => {
+    const identity = order.item?.itemIdentityKey || normalizeMenuItemIdentityKey(order.itemName);
+    const history = historyByIdentity.get(identity);
+    if (!history) return;
+    history.orderCount++;
+    if (order.rating !== null) history.ratings.push(order.rating);
+  });
+
+  return Object.fromEntries(itemIdentities.flatMap(([itemId, identity]) => {
+    const history = historyByIdentity.get(identity);
+    return history?.orderCount ? [[itemId, history] as const] : [];
+  }));
 }
 
 export async function getCompletedFoodSelectionsHistory(

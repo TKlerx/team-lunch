@@ -154,6 +154,28 @@ function registerSelectionHistoryRoutes(app: FastifyInstance) {
     }
   });
 
+  app.get<{ Params: { id: string } }>('/api/food-selections/:id/personal-meal-history', {
+    schema: {
+      params: {
+        type: 'object',
+        required: ['id'],
+        properties: { id: { type: 'string', format: 'uuid' } },
+      },
+    },
+  }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const actor = await requireAuthenticatedActor(req.headers.cookie);
+      const officeLocationId = await resolveOfficeLocationIdFromCookie(
+        req.headers.cookie,
+        readRequestedOfficeLocationId(req.query),
+      );
+      return reply.send(await foodSelectionService.getPersonalMealHistory(req.params.id, officeLocationId, actor.actorKey));
+    } catch (err) {
+      return sendServiceError(reply, err);
+    }
+  });
+
 }
 
 function registerOrderingRoutes(app: FastifyInstance) {
