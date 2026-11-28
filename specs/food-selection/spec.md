@@ -89,6 +89,9 @@ default meal, or ping them.
 
 After completion each user rates and optionally remarks on their own order.
 
+During a later active meal selection, diners can see their own order counts and
+ratings for available dishes. See [Personal Meal History](../011-personal-meal-history/spec.md).
+
 **Acceptance Scenarios**:
 
 1. **Given** a completed selection, **When** a user saves feedback, **Then** a

@@ -7,7 +7,7 @@ the user observes and steers. For new features, run the spec-kit phases
 task at a time from `tasks.md`.
 
 <!-- SPECKIT START -->
-Active feature plan: `specs/009-lunch-phase-controls/plan.md`.
+Active feature plan: `specs/011-personal-meal-history/plan.md`.
 <!-- SPECKIT END -->
 
 ### Typical Development Workflow

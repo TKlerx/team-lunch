@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { Link } from "react-router-dom";
+import { useAdminOfficeContext } from "../context/AdminOfficeContext.js";
 import { useAppState } from "../context/AppContext.js";
 import { useToast } from "../context/ToastContext.js";
 import { useCountdown, formatTime } from "../hooks/useCountdown.js";
@@ -27,6 +28,8 @@ import type {
   MealRecommendationMark,
   MealRecommendationOnboardingCandidate,
   MealRecommendationResponse,
+  PersonalMealHistory,
+  PersonalMealHistoryByItemId,
   UserPreferences,
 } from "../../lib/types.js";
 
@@ -130,6 +133,7 @@ type OrderItemCardProps = {
   item: OrderMenuItem;
   note: string;
   warnings: ItemWarnings | undefined;
+  history: PersonalMealHistory | undefined;
   mark: MealRecommendationMark | undefined;
   adding: boolean;
   disabled: boolean;
@@ -218,10 +222,27 @@ function MenuItemLabelInfo({ item }: { item: OrderMenuItem }) {
   );
 }
 
+function DishOrderHistory({ dishName, history }: { dishName: string; history: PersonalMealHistory }) {
+  const { orderCount, ratings } = history;
+  const count = `You ordered this ${orderCount} ${orderCount === 1 ? "time" : "times"}`;
+  if (ratings.length === 0) {
+    return <p className="text-xs text-fg-muted">{count} · You haven't rated it yet</p>;
+  }
+  return (
+    <details className="text-xs text-fg-muted">
+      <summary className="w-fit cursor-pointer py-1" aria-label={`${count}. View ratings for ${dishName}`}>
+        {count}
+      </summary>
+      <p>Your ratings (newest first): {ratings.map((rating) => `${rating}/5`).join(", ")}</p>
+    </details>
+  );
+}
+
 function OrderItemCard({
   item,
   note,
   warnings,
+  history,
   mark,
   adding,
   disabled,
@@ -246,6 +267,7 @@ function OrderItemCard({
       </div>
       <div>
         {item.description && <p className="text-xs text-fg-muted">{item.description}</p>}
+        {history && <DishOrderHistory dishName={item.name} history={history} />}
         {warnings?.allergies.length ? (
           <p className="mt-1 text-xs font-medium text-danger-fg">
             Ingredient alert: {warnings.allergies.join(", ")}
@@ -327,6 +349,8 @@ function OrderForm({
   markingItemId,
   onToggleMealMark,
 }: OrderFormProps) {
+  const { selectedOfficeLocationId } = useAdminOfficeContext();
+  const mealHistory = usePersonalMealHistory(selectionId, selectedOfficeLocationId, getAuthenticatedActorKey());
   const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
   const [itemSearch, setItemSearch] = useState("");
   const [activeTab, setActiveTab] = useState<"meal" | "beverage">("meal");
@@ -539,6 +563,9 @@ function OrderForm({
         onChange={(e) => setItemSearch(e.target.value)}
         placeholder="Search items (min. 3 chars)"
       />
+      {mealHistory === null && (
+        <p role="status" className="text-xs text-fg-muted">Your meal history is unavailable.</p>
+      )}
 
       <div className="max-h-[65vh] space-y-2 overflow-y-auto pr-1">
         {filteredMenuItems.map((item) => (
@@ -547,6 +574,7 @@ function OrderForm({
             item={item}
             note={itemNotes[item.id] ?? ""}
             warnings={itemWarningsById.get(item.id)}
+            history={mealHistory?.[item.id]}
             mark={mealMarksByItemId.get(item.id)}
             adding={addingItemId === item.id}
             disabled={withdrawingAll || markingItemId === item.id}
@@ -1433,6 +1461,34 @@ function useMealMarks(selectionId: string) {
 }
 
 // ─── Main component ─────────────────────────────────────────
+
+function usePersonalMealHistory(
+  selectionId: string,
+  officeLocationId: string | null,
+  actorKey: string | null,
+) {
+  const scope = JSON.stringify([selectionId, officeLocationId, actorKey]);
+  const [result, setResult] = useState<{
+    scope: string;
+    history: PersonalMealHistoryByItemId | null;
+  }>();
+
+  useEffect(() => {
+    if (!actorKey) return;
+    const controller = new AbortController();
+    void api.fetchPersonalMealHistory(selectionId, officeLocationId, controller.signal).then(
+      (history) => {
+        if (!controller.signal.aborted) setResult({ scope, history });
+      },
+      () => {
+        if (!controller.signal.aborted) setResult({ scope, history: null });
+      },
+    );
+    return () => controller.abort();
+  }, [selectionId, officeLocationId, actorKey, scope]);
+
+  return result?.scope === scope ? result.history : undefined;
+}
 
 export default function FoodSelectionActiveView() {
   const { activeFoodSelection, latestCompletedPoll, menus } = useAppState();

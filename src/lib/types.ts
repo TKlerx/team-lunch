@@ -153,6 +153,13 @@ export interface LunchPhaseAction {
   at: string;
 }
 
+export interface PersonalMealHistory {
+  orderCount: number;
+  ratings: number[];
+}
+
+export type PersonalMealHistoryByItemId = Record<string, PersonalMealHistory>;
+
 export interface FoodSelection {
   id: string;
   createdBy?: string | null;

@@ -186,26 +186,88 @@ async function completeFoodSelectionNowAsApproved(selectionId: string, email?: s
     .expect(200);
 }
 
+beforeAll(async () => {
+  app = await buildApp();
+  await app.ready();
+});
+
+beforeEach(async () => {
+  clearPollTimers();
+  clearFoodSelectionTimers();
+  await cleanDatabase();
+});
+
+afterAll(async () => {
+  clearPollTimers();
+  clearFoodSelectionTimers();
+  await cleanDatabase();
+  await app.close();
+  await disconnectDatabase();
+});
+
+it('returns only the signed-in diner’s completed dish history for the selected office', async () => {
+  const aliceEmail = 'alice@example.com';
+  const bobEmail = 'bob@example.com';
+  const office = await ensureDefaultOfficeLocation();
+  const otherOffice = await createOfficeLocation('Munich');
+  const { menu, item: originalItem, poll } = await createFinishedPoll();
+  const alice = await approvedAuthHeaders(aliceEmail, 'Sam');
+  const bob = await approvedAuthHeaders(bobEmail, 'Sam', true);
+  const active = await startFoodSelection(poll.id);
+  const orderedAt = new Date('2026-01-05');
+  const historicalSelection = (officeLocationId: string, status: 'completed' | 'aborted', pollId = poll.id) =>
+    prisma.foodSelection.create({
+      data: {
+        officeLocationId, pollId, menuName: menu.name, status,
+        startedAt: orderedAt, endsAt: orderedAt,
+      },
+    });
+  const completed = await historicalSelection(office.id, 'completed');
+  const aborted = await historicalSelection(office.id, 'aborted');
+  const otherPoll = await prisma.poll.create({
+    data: {
+      officeLocationId: otherOffice.id, description: 'Lunch in Munich', status: 'finished',
+      startedAt: orderedAt, endsAt: orderedAt,
+    },
+  });
+  const elsewhere = await historicalSelection(otherOffice.id, 'completed', otherPoll.id);
+  const unratedDish = await createMenuItem(menu.id, 'Green curry');
+  await createMenuItem(menu.id, 'First-time dish');
+  const oldOrder = {
+    selectionId: completed.id, nickname: 'Sam', actorKey: aliceEmail,
+    itemId: originalItem.id, itemName: originalItem.name, orderedAt,
+  };
+  await prisma.foodOrder.createMany({
+    data: [
+      { ...oldOrder, rating: 5, ratedAt: new Date('2026-01-12') },
+      { ...oldOrder, rating: 2, ratedAt: new Date('2026-01-08'), orderedAt: new Date('2026-01-07') },
+      oldOrder,
+      { ...oldOrder, itemId: unratedDish.id, itemName: unratedDish.name },
+      { ...oldOrder, actorKey: bobEmail, rating: 4 },
+      { ...oldOrder, actorKey: null, rating: 1 },
+      { ...oldOrder, selectionId: active.id },
+      { ...oldOrder, selectionId: aborted.id },
+      { ...oldOrder, selectionId: elsewhere.id, itemId: null },
+    ],
+  });
+  await prisma.menuItem.delete({ where: { id: originalItem.id } });
+  const reimported = await createMenuItem(menu.id, 'Pad-Thai');
+  const path = `/api/food-selections/${active.id}/personal-meal-history`;
+
+  const response = await supertest(app.server).get(path).set(alice)
+    .expect('Cache-Control', 'no-store').expect(200);
+  expect(response.body).toEqual({
+    [reimported.id]: { orderCount: 3, ratings: [5, 2] },
+    [unratedDish.id]: { orderCount: 1, ratings: [] },
+  });
+  const adminResponse = await supertest(app.server).get(path).set(bob).expect(200);
+  expect(adminResponse.body).toEqual({ [reimported.id]: { orderCount: 1, ratings: [4] } });
+  await supertest(app.server).get(path).expect(401);
+  await supertest(app.server).get(path).set(bob).query({ officeLocationId: otherOffice.id }).expect(404);
+  await supertest(app.server).get('/api/food-selections/invalid/personal-meal-history').set(alice).expect(400);
+});
+
 describe('Food selection routes (integration)', () => {
-  beforeAll(async () => {
-    app = await buildApp();
-    await app.ready();
-  });
-
-  beforeEach(async () => {
-    clearPollTimers();
-    clearFoodSelectionTimers();
-    await cleanDatabase();
-  });
-
-  afterAll(async () => {
-    clearPollTimers();
-    clearFoodSelectionTimers();
-    await cleanDatabase();
-    await app.close();
-    await disconnectDatabase();
-  });
-
   // ─── POST /api/food-selections ───────────────────────────
 
   it('creates a food selection successfully', async () => {
