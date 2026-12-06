@@ -17,7 +17,7 @@ overrides:
   'effect@>=3.0.0 <3.22.1': 3.22.1
   'minimatch@3>brace-expansion': 1.1.21
   'minimatch@5>brace-expansion': 2.1.7
-  'minimatch@10': 11.0.3
+  'minimatch@10': 11.0.10
   valibot: ^1.4.2
   '@fastify/ajv-compiler>fast-uri': 3.1.9
   'ajv>fast-uri': 3.1.9
