@@ -225,7 +225,7 @@ function FallbackCandidatesPanel({
       {!loading && candidates.length > 0 ? (
         <ul className="mt-3 space-y-2">
           {candidates.map((candidate) => (
-            <FallbackCandidateRow key={candidate.nickname} candidate={candidate} submitting={submitting} placingFallbackFor={placingFallbackFor} pingingFallbackFor={pingingFallbackFor} onPlaceFallbackOrder={onPlaceFallbackOrder} onPingFallbackCandidate={onPingFallbackCandidate} />
+            <FallbackCandidateRow key={candidate.actorKey ?? candidate.nickname} candidate={candidate} submitting={submitting} placingFallbackFor={placingFallbackFor} pingingFallbackFor={pingingFallbackFor} onPlaceFallbackOrder={onPlaceFallbackOrder} onPingFallbackCandidate={onPingFallbackCandidate} />
           ))}
         </ul>
       ) : null}
@@ -405,11 +405,11 @@ export default function FoodSelectionOrderingView() {
     setFallbackSuccess('');
     try {
       await api.placeFallbackOrder(selection.id, {
-        nickname: candidate.nickname,
+        nickname: candidate.actorKey ?? candidate.nickname,
         actingNickname: actorLabel ?? undefined,
       });
       setFallbackCandidates((previous) =>
-        previous.filter((entry) => entry.nickname !== candidate.nickname),
+        previous.filter((entry) => (entry.actorKey ?? entry.nickname) !== (candidate.actorKey ?? candidate.nickname)),
       );
       setFallbackSuccess(
         `Placed default meal for ${candidate.nickname}: ${
@@ -429,7 +429,7 @@ export default function FoodSelectionOrderingView() {
     setFallbackSuccess('');
     try {
       await api.pingFallbackCandidate(selection.id, {
-        nickname: candidate.nickname,
+        nickname: candidate.actorKey ?? candidate.nickname,
         actingNickname: actorLabel ?? undefined,
       });
       setFallbackSuccess(`Pinged ${candidate.nickname}. Browser notification and email were triggered best-effort.`);

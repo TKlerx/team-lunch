@@ -290,6 +290,8 @@ model LocalAuthUser {
 
 model AuthAccessUser {
   id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entraTenantId    String?         @map("entra_tenant_id") @db.Uuid
+  entraObjectId    String?         @map("entra_object_id") @db.Uuid
   email            String          @unique @db.VarChar(255)
   displayName      String?         @map("display_name") @db.VarChar(255)
   displayNameSource String?        @map("display_name_source") @db.VarChar(20)
@@ -307,6 +309,7 @@ model AuthAccessUser {
   officeLocation OfficeLocation? @relation(fields: [officeLocationId], references: [id], onDelete: SetNull)
   officeMemberships AuthAccessUserOffice[]
 
+  @@unique([entraTenantId, entraObjectId])
   @@map("auth_access_users")
 }
 
