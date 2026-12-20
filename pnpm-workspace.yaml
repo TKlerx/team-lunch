@@ -9,6 +9,7 @@ allowBuilds:
 
 # Dependency overrides (pnpm 11 reads these here, not from package.json).
 overrides:
+  'semver@>=7.0.0 <7.8.6': 7.8.6
   '@prisma/dev>hono': 4.13.16
   '@prisma/dev>@hono/node-server': 2.1.6
   source-map-js: 1.2.2
