@@ -7,6 +7,7 @@ import {
 } from './authAccess.js';
 import { ensureDefaultOfficeLocation, validateOfficeLocationId } from './officeLocation.js';
 import { serviceError } from '../routes/routeUtils.js';
+import { getSessionActorKey } from './entraIdentity.js';
 
 export function readRequestedOfficeLocationId(query: unknown): string | undefined {
   if (!query || typeof query !== 'object') {
@@ -31,6 +32,7 @@ export async function resolveOfficeLocationIdFromCookie(
     return (await ensureDefaultOfficeLocation()).id;
   }
 
+  await getSessionActorKey(session);
   const approval = await resolveUserApproval(session.username);
   await ensureAuthAccessUserForLogin(session.username);
   await assertAuthSessionVersion(session.username, session.sessionVersion ?? 0);

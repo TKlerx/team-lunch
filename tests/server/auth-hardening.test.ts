@@ -41,7 +41,7 @@ describe('auth hardening', () => {
 
     process.env.ENTRA_CLIENT_ID = 'client-id';
     process.env.ENTRA_CLIENT_SECRET = 'client-secret';
-    process.env.ENTRA_TENANT_ID = 'tenant-id';
+    process.env.ENTRA_TENANT_ID = '11111111-1111-4111-8111-111111111111';
     process.env.APP_PUBLIC_URL = 'https://lunch.example.com';
     process.env.BASE_PATH = '/team-lunch';
     delete process.env.ENTRA_OPENID_CONFIGURATION_URL;
@@ -81,12 +81,13 @@ describe('auth hardening', () => {
     publicJwk.use = 'sig';
 
     const token = await new SignJWT({
-      tid: options?.tenantId ?? 'tenant-id',
+      oid: '22222222-2222-4222-8222-222222222222',
+      tid: options?.tenantId ?? '11111111-1111-4111-8111-111111111111',
       preferred_username: 'alice@example.com',
       ...(options?.name !== undefined ? { name: options.name } : {}),
     })
       .setProtectedHeader({ alg: 'RS256', kid: 'kid-1' })
-      .setIssuer(options?.issuer ?? 'https://login.microsoftonline.com/tenant-id/v2.0')
+      .setIssuer(options?.issuer ?? 'https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0')
       .setAudience(options?.audience ?? 'client-id')
       .setIssuedAt()
       .setExpirationTime('5m')
@@ -112,7 +113,7 @@ describe('auth hardening', () => {
       if (url === 'https://entra.example.com/.well-known/openid-configuration') {
         return new Response(
           JSON.stringify({
-            issuer: 'https://login.microsoftonline.com/tenant-id/v2.0',
+            issuer: 'https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0',
             jwks_uri: 'https://entra.example.com/keys',
           }),
           {

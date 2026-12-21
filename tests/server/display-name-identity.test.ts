@@ -6,7 +6,6 @@ import {
   deleteLocalUserByAdmin,
   getAuthDisplayProfile,
   promoteUserByAdmin,
-  syncEntraDisplayName,
   updateLocalUserEmailByAdmin,
   updateLocalDisplayName,
 } from '../../src/server/services/authAccess.js';
@@ -20,6 +19,10 @@ import {
 import { createOfficeLocation } from '../../src/server/services/officeLocation.js';
 
 describe('display name identity services', () => {
+  async function seedEntraProfile(displayName: string | null) {
+    await prisma.authAccessUser.create({ data: { email: 'entra@example.com', displayName, displayNameSource: 'entra' } });
+  }
+
   const originalEnv = {
     AUTH_SESSION_SECRET: process.env.AUTH_SESSION_SECRET,
     AUTH_ADMIN_EMAIL: process.env.AUTH_ADMIN_EMAIL,
@@ -112,7 +115,7 @@ describe('display name identity services', () => {
   });
 
   it('keeps Entra display names read-only even when the name claim is absent', async () => {
-    await syncEntraDisplayName('entra@example.com', null);
+    await seedEntraProfile(null);
 
     await expect(updateLocalDisplayName('entra@example.com', 'Local Edit')).rejects.toThrow(
       'Display name is managed by Microsoft Entra',
@@ -236,6 +239,8 @@ describe('display name identity services', () => {
       data: [
         {
           email: 'entra@example.com',
+          displayName: 'Entra User',
+          displayNameSource: 'entra',
           approved: true,
           blocked: false,
           isAdmin: false,
@@ -247,7 +252,6 @@ describe('display name identity services', () => {
     });
     await upsertLocalAuthUser('pending@example.com', 'Secret#1234');
     await upsertLocalAuthUser('blocked@example.com', 'Secret#1234');
-    await syncEntraDisplayName('entra@example.com', 'Entra User');
     const app = await buildApp();
 
     for (const [username, method, expectedStatus] of [
@@ -281,7 +285,7 @@ describe('display name identity services', () => {
         { email: 'local@example.com', approved: true, blocked: false, isAdmin: false },
       ],
     });
-    await syncEntraDisplayName('entra@example.com', 'Entra User');
+    await seedEntraProfile('Entra User');
     const app = await buildApp();
     const adminSession = createSessionCookieValue({
       username: 'admin@example.com',
@@ -518,7 +522,7 @@ describe('display name identity services', () => {
 
   it('rejects local admin email/delete changes for Entra and bootstrap admin accounts', async () => {
     process.env.AUTH_ADMIN_EMAIL = 'admin@example.com';
-    await syncEntraDisplayName('entra@example.com', 'Entra User');
+    await seedEntraProfile('Entra User');
 
     await expect(updateLocalUserEmailByAdmin('entra@example.com', 'renamed@example.com')).rejects.toThrow(
       'Microsoft Entra accounts cannot be edited locally',

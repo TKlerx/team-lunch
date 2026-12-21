@@ -204,6 +204,7 @@ export interface FoodOrder {
 
 export interface FoodSelectionFallbackCandidate {
   nickname: string;
+  actorKey?: string;
   itemId: string;
   itemName: string;
   itemNumber?: string | null;
@@ -427,6 +428,7 @@ export type AuthConfigResponse = {
     warning?: string;
     user: {
       username: string;
+      actorKey?: string;
       method: AuthMethod;
       displayName: string | null;
       displayNameSource: DisplayNameSource | null;
@@ -731,6 +733,7 @@ export type SSEEvent =
         foodSelectionId: string;
         menuName: string;
         targetNickname: string;
+        targetActorKey?: string;
         actorNickname: string;
         itemName: string;
         itemNumber?: string | null;

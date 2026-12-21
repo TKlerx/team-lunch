@@ -44,7 +44,6 @@ import {
   listPendingAccessRequests,
   promoteUserByAdmin,
   resolveUserApproval,
-  syncEntraDisplayName,
   updateLocalUserEmailByAdmin,
   updateLocalDisplayName,
   updateUserDisplayNameByAdmin,
@@ -62,6 +61,7 @@ import type { JWTPayload } from 'jose';
 import { recordAuthAuditLog } from '../services/authAudit.js';
 import { getAuthAvatarForUser } from '../services/authAvatar.js';
 import { getDatabaseConnectivityStatus } from '../services/dbConnectivity.js';
+import { getSessionActorKey, resolveEntraLogin } from '../services/entraIdentity.js';
 
 function buildDefaultApprovalState() {
   return {
@@ -231,6 +231,7 @@ async function requireCurrentAuthSession(cookieHeader: string | undefined): Prom
   if (session.method === 'local' && !(await localAuthUserExists(session.username))) {
     throw serviceError('Session expired', 401);
   }
+  await getSessionActorKey(session);
   const access = await resolveUserApproval(session.username);
   await ensureAuthAccessUserForLogin(session.username);
   await assertAuthSessionVersion(session.username, session.sessionVersion ?? 0);
@@ -258,12 +259,14 @@ async function handleAuthConfig(req: FastifyRequest, reply: FastifyReply) {
     let userProfile: AuthConfigResponse['auth']['user'] = null;
     if (session) {
       try {
+        const actorKey = await getSessionActorKey(session);
         approvalState = await resolveUserApproval(session.username);
         await ensureAuthAccessUserForLogin(session.username);
         await assertAuthSessionVersion(session.username, session.sessionVersion ?? 0);
         const displayProfile = await getAuthDisplayProfile(session.username);
         userProfile = {
           username: session.username,
+          actorKey,
           method: session.method,
           displayName: displayProfile.displayName,
           displayNameSource: displayProfile.displayNameSource,
@@ -401,8 +404,10 @@ async function handleEntraCallback(
       throw serviceError('Account is not in the allowed tenant', 403);
     }
 
-    const username = getUsernameFromClaims(idTokenClaims);
-    await syncEntraDisplayName(username, getDisplayNameFromClaims(idTokenClaims));
+    const account = await resolveEntraLogin(
+      actualTenantId, idTokenClaims.oid, getUsernameFromClaims(idTokenClaims), getDisplayNameFromClaims(idTokenClaims),
+    );
+    const username = account.email;
     const approval = await resolveUserApproval(username);
     if (approval.blocked) {
       throw serviceError(getBlockedUserMessage(), 403);
@@ -413,6 +418,8 @@ async function handleEntraCallback(
       buildSetSessionCookieHeader({
         username,
         method: 'entra',
+        tenantId: account.entraTenantId,
+        objectId: account.entraObjectId,
         iat: Math.floor(Date.now() / 1000),
         sessionVersion,
       }),
@@ -422,7 +429,7 @@ async function handleEntraCallback(
       event: 'entra_login_succeeded',
       actorEmail: username,
       targetEmail: username,
-      metadata: { tenantId: entra.tenantId },
+      metadata: { tenantId: account.entraTenantId, objectId: account.entraObjectId, accountId: account.id },
     });
 
     return reply.redirect(entra.postLoginRedirectUri);
@@ -444,7 +451,7 @@ function registerAuthStatusRoutes(app: FastifyInstance) {
   app.get('/api/auth/me/avatar', async (req, reply) => {
     try {
       const { session } = await requireCurrentAuthSession(req.headers.cookie);
-      const avatar = await getAuthAvatarForUser(session.username, session.method);
+      const avatar = await getAuthAvatarForUser(session.objectId ?? session.username, session.method);
       reply.header('Cache-Control', `private, max-age=${avatar.maxAgeSeconds}`);
       if (avatar.kind === 'fallback') {
         return reply.status(204).send();

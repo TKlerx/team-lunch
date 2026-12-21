@@ -8,6 +8,7 @@ import {
 } from '../services/authAccess.js';
 import { localAuthUserExists } from '../services/localAuth.js';
 import { serviceError } from './routeUtils.js';
+import { getSessionActorKey } from '../services/entraIdentity.js';
 
 export type AuthenticatedActor = {
   actorKey: string;
@@ -28,6 +29,7 @@ export async function requireAuthenticatedActor(
     throw serviceError('Session expired', 401);
   }
 
+  const actorKey = await getSessionActorKey(session);
   const approval = await resolveUserApproval(session.username);
   await ensureAuthAccessUserForLogin(session.username);
   await assertAuthSessionVersion(session.username, session.sessionVersion ?? 0);
@@ -40,7 +42,7 @@ export async function requireAuthenticatedActor(
 
   const profile = await getAuthDisplayProfile(session.username);
   return {
-    actorKey: session.username.trim().toLowerCase(),
+    actorKey,
     actorEmail: profile.email,
     displayNameSnapshot: profile.displayNameSnapshot,
     isAdmin: approval.isAdmin,

@@ -303,6 +303,7 @@ export function useSSE(selectedOfficeLocationId?: string | null): void {
         foodSelectionId: string;
         menuName: string;
         targetNickname: string;
+        targetActorKey?: string;
         actorNickname: string;
         itemName: string;
         itemNumber?: string | null;
@@ -312,7 +313,7 @@ export function useSSE(selectedOfficeLocationId?: string | null): void {
       if (!notificationsEnabledInStorage() || !currentNickname) {
         return;
       }
-      if (currentNickname.trim().toLowerCase() !== payload.targetNickname.trim().toLowerCase()) {
+      if (currentNickname.trim().toLowerCase() !== (payload.targetActorKey ?? payload.targetNickname).trim().toLowerCase()) {
         return;
       }
 

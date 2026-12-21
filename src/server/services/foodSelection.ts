@@ -192,14 +192,12 @@ async function sendMissingOrderReminder(selectionId: string): Promise<number> {
   }
 
   const orderedBy = new Set(
-    selection.orders.map((order: { nickname: string }) => order.nickname.trim().toLowerCase()),
+    selection.orders.map((order) => (order.actorKey ?? order.nickname).trim().toLowerCase()),
   );
-  const voterNicknames: string[] = selection.poll.votes.map((vote: { nickname: string }) =>
-    vote.nickname.trim().toLowerCase(),
-  );
-  const recipients = Array.from(new Set<string>(voterNicknames))
-    .filter((nickname) => isLikelyEmail(nickname))
-    .filter((nickname) => !orderedBy.has(nickname));
+  const recipients = Array.from(new Set(selection.poll.votes
+    .filter((vote) => !orderedBy.has((vote.actorKey ?? vote.nickname).trim().toLowerCase()))
+    .map((vote) => vote.actorEmail ?? vote.nickname)
+    .filter(isLikelyEmail)));
 
   if (recipients.length === 0) {
     return 0;
@@ -220,6 +218,7 @@ async function sendMissingOrderReminder(selectionId: string): Promise<number> {
 }
 
 type FallbackEligibleTarget = {
+  actor?: OrderActor;
   menuName: string;
   officeLocationId: string;
   preference: {
@@ -421,22 +420,6 @@ async function fetchSelectionOrThrow(
     throw Object.assign(new Error('Food selection not found'), { statusCode: 404 });
   }
   return selection;
-}
-
-function getWinnerVoterNicknames(
-  pollVotes: Array<{ menuId: string; nickname: string }>,
-  menuId: string | null,
-): string[] {
-  if (!menuId) {
-    return [];
-  }
-
-  return [...new Set(
-    pollVotes
-      .filter((vote) => vote.menuId === menuId)
-      .map((vote) => vote.nickname.trim())
-      .filter((nickname) => nickname.length > 0),
-  )];
 }
 
 async function updateSelectionPhase(
@@ -922,58 +905,39 @@ export async function setOrderProcessed(
   return formatted;
 }
 
-export async function listFallbackOrderCandidates(
-  selectionId: string,
-  officeLocationId?: string,
-): Promise<FoodSelectionFallbackCandidate[]> {
+async function fetchFallbackSelection(selectionId: string, officeLocationId?: string) {
   const resolvedOfficeLocationId = officeLocationId
     ? await resolveFoodSelectionOfficeLocationId(officeLocationId)
     : null;
   const selection = await prisma.foodSelection.findFirst({
-    where: {
-      id: selectionId,
-      ...(resolvedOfficeLocationId ? { officeLocationId: resolvedOfficeLocationId } : {}),
-    },
-    include: {
-      orders: true,
-      poll: { include: { votes: true } },
-    },
+    where: { id: selectionId, ...(resolvedOfficeLocationId ? { officeLocationId: resolvedOfficeLocationId } : {}) },
+    include: { orders: true, poll: { include: { votes: true } } },
   });
   if (!selection) {
     throw Object.assign(new Error('Food selection not found'), { statusCode: 404 });
   }
-  if (officeLocationId) {
-    const resolvedOfficeLocationId = await resolveFoodSelectionOfficeLocationId(officeLocationId);
-    if (selection.officeLocationId !== resolvedOfficeLocationId) {
-      throw Object.assign(new Error('Food selection not found'), { statusCode: 404 });
-    }
-  }
-  if (officeLocationId) {
-    const resolvedOfficeLocationId = await resolveFoodSelectionOfficeLocationId(officeLocationId);
-    if (selection.officeLocationId !== resolvedOfficeLocationId) {
-      throw Object.assign(new Error('Food selection not found'), { statusCode: 404 });
-    }
-  }
   if (selection.status !== 'ordering') {
-    throw Object.assign(new Error('Fallback ordering is available only during ordering phase'), {
-      statusCode: 400,
-    });
+    throw Object.assign(new Error('Fallback ordering is available only during ordering phase'), { statusCode: 400 });
   }
+  return selection;
+}
+
+export async function listFallbackOrderCandidates(
+  selectionId: string,
+  officeLocationId?: string,
+): Promise<FoodSelectionFallbackCandidate[]> {
+  const selection = await fetchFallbackSelection(selectionId, officeLocationId);
   if (!selection.menuId) {
     return [];
   }
 
-  const votedNicknames = getWinnerVoterNicknames(selection.poll.votes, selection.menuId);
-  const orderedNicknames = new Set(
-    selection.orders
-      .map((order: { nickname: string }) => order.nickname.trim())
-      .filter((nickname: string) => nickname.length > 0),
-  );
+  const voters = selection.poll.votes.filter((vote) => vote.menuId === selection.menuId);
+  const votersByKey = new Map(voters.map((vote) => [fallbackVoterKey(vote), vote]));
 
   const preferences: PreferenceWithItem[] = await prisma.userMenuDefaultPreference.findMany({
     where: {
       menuId: selection.menuId,
-      userKey: { in: votedNicknames },
+      userKey: { in: [...votersByKey.keys()] },
       allowOrganizerFallback: true,
     },
     include: {
@@ -982,10 +946,11 @@ export async function listFallbackOrderCandidates(
   });
 
   return preferences
-    .filter((preference: PreferenceWithItem) => !orderedNicknames.has(preference.userKey))
+    .filter((preference: PreferenceWithItem) => !selection.orders.some((order) => ownsFallbackOrder(order, votersByKey.get(preference.userKey)!)))
     .filter((preference: PreferenceWithItem) => preference.item.menuId === selection.menuId)
     .map((preference: PreferenceWithItem) => ({
-      nickname: preference.userKey,
+      nickname: votersByKey.get(preference.userKey)!.nickname,
+      actorKey: preference.userKey,
       itemId: preference.itemId,
       itemName: preference.item.name,
       itemNumber: preference.item.itemNumber,
@@ -997,53 +962,39 @@ export async function listFallbackOrderCandidates(
     );
 }
 
+function fallbackVoterKey(voter: { actorKey: string | null; actorEmail: string | null; nickname: string }) {
+  return voter.actorEmail && voter.actorKey ? voter.actorKey : voter.nickname.trim();
+}
+
+function ownsFallbackOrder(order: { actorKey: string | null; nickname: string }, voter: { actorKey: string | null; nickname: string }) {
+  return order.actorKey && voter.actorKey ? order.actorKey === voter.actorKey : order.nickname === voter.nickname;
+}
+
 async function getFallbackEligibleTarget(
   selectionId: string,
   targetNickname: string,
   officeLocationId?: string,
 ): Promise<FallbackEligibleTarget> {
-  const trimmedTargetNickname = validateNickname(targetNickname);
-  const resolvedOfficeLocationId = officeLocationId
-    ? await resolveFoodSelectionOfficeLocationId(officeLocationId)
-    : null;
-  const selection = await prisma.foodSelection.findFirst({
-    where: {
-      id: selectionId,
-      ...(resolvedOfficeLocationId ? { officeLocationId: resolvedOfficeLocationId } : {}),
-    },
-    include: {
-      orders: true,
-      poll: { include: { votes: true } },
-    },
-  });
-  if (!selection) {
-    throw Object.assign(new Error('Food selection not found'), { statusCode: 404 });
-  }
-  if (selection.status !== 'ordering') {
-    throw Object.assign(new Error('Fallback ordering is available only during ordering phase'), {
-      statusCode: 400,
-    });
-  }
+  const targetKey = validateNickname(targetNickname);
+  const selection = await fetchFallbackSelection(selectionId, officeLocationId);
   if (!selection.menuId) {
     throw Object.assign(new Error('Food selection has no winning menu'), { statusCode: 400 });
   }
 
-  const votedNicknames = new Set(getWinnerVoterNicknames(selection.poll.votes, selection.menuId));
-  if (!votedNicknames.has(trimmedTargetNickname)) {
+  const winners = selection.poll.votes.filter((vote) => vote.menuId === selection.menuId);
+  const voter = winners.find((vote) => fallbackVoterKey(vote) === targetKey);
+  if (!voter) {
     throw Object.assign(new Error('User did not vote for the winning menu'), { statusCode: 400 });
   }
-
-  const existingOrder = selection.orders.find(
-    (order: { nickname: string }) => order.nickname === trimmedTargetNickname,
-  );
-  if (existingOrder) {
+  const trimmedTargetNickname = voter.nickname;
+  if (selection.orders.some((order) => ownsFallbackOrder(order, voter))) {
     throw Object.assign(new Error('User already has an order'), { statusCode: 409 });
   }
 
   const preference = await prisma.userMenuDefaultPreference.findUnique({
     where: {
       userKey_menuId: {
-        userKey: trimmedTargetNickname,
+        userKey: fallbackVoterKey(voter),
         menuId: selection.menuId,
       },
     },
@@ -1064,6 +1015,7 @@ async function getFallbackEligibleTarget(
 
   return {
     menuName: selection.menuName,
+    actor: voter,
     officeLocationId: selection.officeLocationId,
     preference,
     trimmedTargetNickname,
@@ -1077,7 +1029,7 @@ export async function placeFallbackOrder(
   officeLocationId?: string,
 ): Promise<FoodOrder> {
   const trimmedActingNickname = validateNickname(actingNickname);
-  const { preference, trimmedTargetNickname, officeLocationId: fallbackOfficeLocationId } = await getFallbackEligibleTarget(
+  const { preference, actor, trimmedTargetNickname, officeLocationId: fallbackOfficeLocationId } = await getFallbackEligibleTarget(
     selectionId,
     targetNickname,
     officeLocationId,
@@ -1093,6 +1045,9 @@ export async function placeFallbackOrder(
     data: {
       selectionId,
       nickname: trimmedTargetNickname,
+      actorKey: actor?.actorKey,
+      actorEmail: actor?.actorEmail,
+      displayNameSnapshot: actor?.displayNameSnapshot,
       itemId: preference.itemId,
       itemName: preference.item.name,
       notes: note,
@@ -1115,14 +1070,14 @@ export async function sendFallbackCandidateReminder(
   officeLocationId?: string,
 ): Promise<PingFallbackCandidateResponse> {
   const trimmedActingNickname = validateNickname(actingNickname);
-  const { preference, trimmedTargetNickname, menuName, officeLocationId: fallbackOfficeLocationId } = await getFallbackEligibleTarget(
+  const { preference, actor, trimmedTargetNickname, menuName, officeLocationId: fallbackOfficeLocationId } = await getFallbackEligibleTarget(
     selectionId,
     targetNickname,
     officeLocationId,
   );
 
   await sendEmail({
-    to: trimmedTargetNickname,
+    to: actor?.actorEmail ?? trimmedTargetNickname,
     subject: '[Team Lunch] Team lunch is waiting for your order',
     text:
       `${trimmedActingNickname} is waiting for your meal selection for "${menuName}". ` +
@@ -1134,6 +1089,7 @@ export async function sendFallbackCandidateReminder(
     foodSelectionId: selectionId,
     menuName,
     targetNickname: trimmedTargetNickname,
+    targetActorKey: actor?.actorKey ?? undefined,
     actorNickname: trimmedActingNickname,
     itemName: preference.item.name,
     itemNumber: preference.item.itemNumber,
